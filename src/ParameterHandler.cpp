@@ -205,6 +205,16 @@ ParameterHandler::declare(const libcamera::ControlInfoMap &controls)
     node->set_parameters_atomically(parameters_init_list);
   if (!param_set_result.successful)
     RCLCPP_ERROR_STREAM(node->get_logger(), "Cannot set parameters: " << param_set_result.reason);
+
+  // Only send controls that the user has set. The defaults reported by libcamera are not always
+  // those the camera uses, for example it reports noise reduction as off.
+  const std::lock_guard<std::mutex> lock(control_values_lock);
+  libcamera::ControlList user_values;
+  for (const auto &[id, value] : control_values) {
+    if (overrides.count(libcamera::controls::controls.at(id)->name()))
+      user_values.set(id, value);
+  }
+  control_values = user_values;
 }
 
 const libcamera::ControlList &
