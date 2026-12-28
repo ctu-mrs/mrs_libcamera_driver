@@ -1,15 +1,18 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
-  <name>camera_ros</name>
+  <name>mrs_libcamera_driver</name>
   <version>0.8.1</version>
   <description>node for libcamera supported cameras (V4L2, Raspberry Pi Camera Modules)</description>
-  <maintainer email="Rauch.Christian@gmx.de">Christian Rauch</maintainer>
+  <maintainer email="vojtech.spurny@fel.cvut.cz">Vojtech Spurny</maintainer>
+  <maintainer email="tomas.baca@fel.cvut.cz">Tomas Baca</maintainer>
   <license>MIT</license>
+
+  <author email="Rauch.Christian@gmx.de">Christian Rauch</author>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <depend version_gte="0.1">libcamera</depend>
+  <depend>mrs_libcamera</depend>
   <depend>rclcpp</depend>
   <depend>rclcpp_components</depend>
   <depend>sensor_msgs</depend>
