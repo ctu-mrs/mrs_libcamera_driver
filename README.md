@@ -1,82 +1,63 @@
-# ROS 2 node for libcamera
+# MRS libcamera driver
 
 This ROS 2 node provides support for a variety of cameras via [libcamera](https://libcamera.org). Amongst others, this node supports V4L2 and [Raspberry Pi cameras](https://www.raspberrypi.com/documentation/computers/camera_software.html).
 
 
+This is a fork of [camera_ros](https://github.com/christianrauch/camera_ros) with these changes:
+
+- uses [mrs_libcamera](https://github.com/ctu-mrs/mrs_libcamera), the Raspberry Pi fork of libcamera
+- does no work for topics without subscribers
+- publishes 8 bit images when requested, although the Raspberry Pi 5 delivers them in 16 bit
+- selects the camera by any unique part of its name
+- MRS launch files and configuration
+
+
 ## Installation
 
-Binary packages are available via the ROS package repository for some Linux and ROS distributions (check with `rosdep resolve camera_ros`). If it's available, you can install the DEB or RPM packages via:
+Enable the [MRS PPA](https://github.com/ctu-mrs/mrs_uav_system/tree/ros2?tab=readme-ov-file#native-installation) and install the package:
 ```sh
-# source a ROS distribution
-source /opt/ros/$ROS_DISTRO/setup.bash
-# DEB package
-sudo apt install ros-$ROS_DISTRO-camera-ros
-# RPM package
-sudo dnf install ros-$ROS_DISTRO-camera-ros
+sudo apt install ros-$ROS_DISTRO-mrs-libcamera-driver
 ```
-
-> [!NOTE]
-> This also installs the package [`libcamera`](https://index.ros.org/r/libcamera/) as dependency. This is the bloomed version of the official upstream repo at https://gitlab.freedesktop.org/camera/libcamera.git and may not contain full support for all Raspberry Pi camera modules. If you need full camera module support on Raspberry Pi, you have to build the "raspberrypi" fork from https://github.com/raspberrypi/libcamera manually.
-
-
-## Build Instructions
-
-### libcamera
-
-The `camera_ros` node depends on libcamera version 0.1 or later. There are different ways to install this dependency:
-
-- __System Package:__ Most Linux distributions provide a binary libcamera package. However, the Raspberry Pi OS uses a [custom libcamera fork](https://github.com/raspberrypi/libcamera) with additional support for newer camera modules. When using the distribution packages, you have to skip the `libcamera` rosdep key when resolving dependencies (`rosdep install [...] --skip-keys=libcamera`).
-
-- __ROS Package:__ You can also install a newer version from the ROS repo (package `ros-$ROS_DISTRO-libcamera`). This package will be installed by default when building `camera_ros` from source and resolving the rosdep keys.
-
-- __Source:__ Finally, you can always build libcamera from source. This is currently the only option for using the "raspberrypi" fork on Ubuntu. You can build libcamera as part of the ROS workspace using `colcon-meson`. This is recommended over a system-wide installation as it avoids conflicts with the system package. You will need to install the following dependencies:
-    1. Install the libcamera build dependencies according to https://libcamera.org/getting-started.html#dependencies.
-    2. Install `colcon-meson` via the package manager, `sudo apt install -y python3-colcon-meson`, or pip, `pip install colcon-meson`.
-
-
-### camera_ros
-
-The `camera_ros` package is built together with libcamera in a colcon workspace:
-```sh
-# create workspace
-mkdir -p ~/camera_ws/src
-cd ~/camera_ws/src
-
-# check out libcamera
-sudo apt -y install python3-colcon-meson
-# Option A: official upstream
-git clone https://gitlab.freedesktop.org/camera/libcamera.git
-# Option B: raspberrypi fork with support for newer camera modules
-# git clone https://github.com/raspberrypi/libcamera.git
-
-# check out this camera_ros repository
-git clone https://github.com/christianrauch/camera_ros.git
-
-# resolve binary dependencies and build workspace
-source /opt/ros/$ROS_DISTRO/setup.bash
-cd ~/camera_ws/
-rosdep install -y --from-paths src --ignore-src --rosdistro $ROS_DISTRO --skip-keys=libcamera
-colcon build --event-handlers=console_direct+
-```
-
-If you are using a binary distribution of libcamera, you can skip adding this to the workspace. Additionally, if you want to use the bloomed libcamera package in the ROS repos, you can also omit `--skip-keys=libcamera` and have this binary dependency resolved automatically.
-
 
 
 ## Launching the Node
 
-The package provides a standalone node executable:
+One camera, publishing on `/$UAV_NAME/rpi_camera_front/image_raw`:
 ```sh
-ros2 run camera_ros camera_node
+ros2 launch mrs_libcamera_driver camera.launch.py suffix:=front custom_config:=camera.yaml
 ```
-a composable node (`camera::CameraNode`):
+Two cameras in one container:
 ```sh
-ros2 component standalone camera_ros camera::CameraNode
+ros2 launch mrs_libcamera_driver stereo.launch.py \
+  left_name:=front left_custom_config:=left.yaml left_calib_url:=file:///path/to/left_calib.yaml \
+  right_name:=back right_custom_config:=right.yaml right_calib_url:=file:///path/to/right_calib.yaml
 ```
-and an example launch file for the composable node:
-```sh
-ros2 launch camera_ros camera.launch.py
+The parameters in `custom_config` override those in [`config/default.yaml`](config/default.yaml), so it only needs the ones that differ. The cameras are not synchronised with each other.
+
+The node is also available as the executable `camera_node` and the component `camera::CameraNode`.
+
+### Converting an old configuration
+
+Older versions of this package used a different file format. The old format does not work anymore: the launch fails or the values are ignored. Start the new file with
+```yaml
+/**:
+  ros__parameters:
 ```
+and rename the parameters:
+
+| old | new |
+| --- | --- |
+| `camera_name` | `camera`, leave it out instead of `""` |
+| `stream_role` | `role` |
+| `pixel_format` | `format` |
+| `resolution/width`, `resolution/height` | `width`, `height` |
+| `control/fps` | `FrameDurationLimits: [T, T]` with T = 1000000 / fps |
+| `control/ae_enable: false` | `ExposureTimeMode: 1` and `AnalogueGainMode: 1` |
+| `control/exposure_time`, `control/analogue_gain` | `ExposureTime`, `AnalogueGain`, only with the modes above |
+| other `control/some_name` | `SomeName`, modes are numbers, see `config/default.yaml` |
+| `use_ros_time`, `dmabuf_sync` | removed |
+
+Image timestamps are now the capture time. They were about 9 ms late before, so recalibrate the time offset between the camera and the IMU.
 
 
 ## Interfaces
@@ -107,9 +88,9 @@ The node provides two sets of parameters:
 Those parameters can be set on the command line:
 ```sh
 # standalone executable
-ros2 run camera_ros camera_node --ros-args -p param1:=arg1 -p param2:=arg2
+ros2 run mrs_libcamera_driver camera_node --ros-args -p param1:=arg1 -p param2:=arg2
 # composable node
-ros2 component standalone camera_ros camera::CameraNode -p param1:=arg1 -p param2:=arg2
+ros2 component standalone mrs_libcamera_driver camera::CameraNode -p param1:=arg1 -p param2:=arg2
 ```
 or dynamically via the [ROS parameter API](https://docs.ros.org/en/rolling/Concepts/Basic/About-Parameters.html).
 
@@ -161,7 +142,7 @@ $$\text{duration} = \frac{1}{\text{framerate}} \cdot 10^6 \\ µs$$
 and then set via the control `FrameDurationLimits`, if it is exposed by the camera:
 ```sh
 # set fixed framerate of 20 Hz (50 ms)
-ros2 run camera_ros camera_node --ros-args -p FrameDurationLimits:="[50000,50000]"
+ros2 run mrs_libcamera_driver camera_node --ros-args -p FrameDurationLimits:="[50000,50000]"
 ```
 
 
@@ -182,15 +163,15 @@ To calibrate the camera and set the parameters, you can use the [`cameracalibrat
 
 More verbose logging can be enabled by setting the libcamera and node log levels:
 ```sh
-LIBCAMERA_LOG_LEVELS=*:DEBUG ros2 run camera_ros camera_node --ros-args --log-level camera:=debug
+LIBCAMERA_LOG_LEVELS=*:DEBUG ros2 run mrs_libcamera_driver camera_node --ros-args --log-level camera:=debug
 ```
 
 ### Debugging: Preparation
 
 1. To debug the node with `gdb`, you have to make the debug symbols available:
-    - **binary:** If you are using the binary bloom package (`ros-$ROS_DISTRO-camera-ros`), you also have to install the `dbgsym` packages:
+    - **binary:** If you are using the binary bloom package (`ros-$ROS_DISTRO-mrs-libcamera-driver`), you also have to install the `dbgsym` packages:
         ```sh
-        sudo apt install ros-$ROS_DISTRO-libcamera-dbgsym ros-$ROS_DISTRO-camera-ros-dbgsym
+        sudo apt install ros-$ROS_DISTRO-mrs-libcamera-dbgsym ros-$ROS_DISTRO-mrs-libcamera-driver-dbgsym
         ```
     - **source:** If you are compiling from source, you have to set the build type to `Debug`:
         ```sh
@@ -211,12 +192,12 @@ To provide more information about a crash, generate a core dump or a backtrace w
 > The core dump and backtrace contains references to the source code. Therefore, when providing either, you also have to mention for which git tag or commit hash this was generated.
 
 #### core dump
-If core dumps have been enabled, they will be generated automatically at `/tmp/camera_node-$TIME.core` (`$TIME` is seconds since the epoch). Make sure that you ran `ulimit -c unlimited` in the terminal and then reproduce the crash (`ros2 run camera_ros camera_node`), compress the core dump file (`gzip /tmp/camera_node-$TIME.core`), and share the compressed `/tmp/camera_node-$TIME.core.gz` for post-mortem debugging.
+If core dumps have been enabled, they will be generated automatically at `/tmp/camera_node-$TIME.core` (`$TIME` is seconds since the epoch). Make sure that you ran `ulimit -c unlimited` in the terminal and then reproduce the crash (`ros2 run mrs_libcamera_driver camera_node`), compress the core dump file (`gzip /tmp/camera_node-$TIME.core`), and share the compressed `/tmp/camera_node-$TIME.core.gz` for post-mortem debugging.
 
 #### backtrace
 Run the node and reprduce the crash with `--prefix` set:
 ```sh
-LIBCAMERA_LOG_LEVELS=*:DEBUG ros2 run --prefix "gdb -ex='set pagination off' -ex=run -ex=backtrace --args" camera_ros camera_node --ros-args --log-level camera:=debug
+LIBCAMERA_LOG_LEVELS=*:DEBUG ros2 run --prefix "gdb -ex='set pagination off' -ex=run -ex=backtrace --args" mrs_libcamera_driver camera_node --ros-args --log-level camera:=debug
 ```
 If the process crashes, the backtrace will be shown. Paste the full `stdout` output, including the debug logs and backtrace, in a issue.
 
