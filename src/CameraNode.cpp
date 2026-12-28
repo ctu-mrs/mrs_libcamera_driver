@@ -172,8 +172,10 @@ private:
   libcamera::Size sensor_size;
   rclcpp::ParameterValue camera_id;
   std::string camera_info_url;
+  int64_t sensor_bit_depth;
 #if LIBCAMERA_VER_GE(0, 2, 0)
   libcamera::Orientation orientation;
+  std::optional<libcamera::SensorConfiguration> sensor_config;
 #endif
 
   void
@@ -341,6 +343,16 @@ CameraNode::CameraNode(const rclcpp::NodeOptions &options)
   param_descr_sensor_mode.additional_constraints = "string in format [width]:[height]";
   param_descr_sensor_mode.read_only = true;
   sensor_size = get_sensor_format(declare_parameter<std::string>("sensor_mode", {}, param_descr_sensor_mode));
+
+  // sensor bit depth
+  rcl_interfaces::msg::ParameterDescriptor param_descr_sensor_bit_depth;
+  param_descr_sensor_bit_depth.description = "bit depth of the sensor mode (0: automatic)";
+  param_descr_sensor_bit_depth.read_only = true;
+  sensor_bit_depth = declare_parameter<int64_t>("sensor_bit_depth", 0, param_descr_sensor_bit_depth);
+#if !LIBCAMERA_VER_GE(0, 2, 0)
+  if (sensor_bit_depth > 0)
+    RCLCPP_WARN_STREAM(get_logger(), "parameter 'sensor_bit_depth' not supported on libcamera " << LIBCAMERA_VERSION_MAJOR << "." << LIBCAMERA_VERSION_MINOR);
+#endif
 
   // camera frame_id
   frame_id = declare_parameter<std::string>("frame_id", "camera", param_descr_ro);
@@ -571,6 +583,15 @@ CameraNode::findConfiguration()
   // store selected stream configuration
   const libcamera::StreamConfiguration selected_scfg = scfg;
 
+#if LIBCAMERA_VER_GE(0, 2, 0)
+  if (sensor_bit_depth > 0) {
+    sensor_config.emplace();
+    sensor_config->bitDepth = sensor_bit_depth;
+    sensor_config->outputSize = sensor_size.isNull() ? scfg.size : sensor_size;
+    cfg->sensorConfig = sensor_config;
+  }
+#endif
+
   switch (cfg->validate()) {
   case libcamera::CameraConfiguration::Valid:
     break;
@@ -614,6 +635,9 @@ CameraNode::restoreConfiguration()
     cfg->at(i).size = stream_configs.at(i).size;
     cfg->at(i).bufferCount = stream_configs.at(i).bufferCount;
   }
+#if LIBCAMERA_VER_GE(0, 2, 0)
+  cfg->sensorConfig = sensor_config;
+#endif
   if (cfg->validate() == libcamera::CameraConfiguration::Invalid)
     throw std::runtime_error("failed to validate stream configurations");
 }
