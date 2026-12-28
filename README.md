@@ -7,6 +7,7 @@ This is a fork of [camera_ros](https://github.com/christianrauch/camera_ros) wit
 
 - uses [mrs_libcamera](https://github.com/ctu-mrs/mrs_libcamera), the Raspberry Pi fork of libcamera
 - does no work for topics without subscribers
+- reads images from cached memory on the Raspberry Pi, which needs access to `/dev/dma_heap/vidbuf_cached` (also inside a Docker container)
 - publishes 8 bit images when requested, although the Raspberry Pi 5 delivers them in 16 bit
 - selects the camera by any unique part of its name
 - MRS launch files and configuration

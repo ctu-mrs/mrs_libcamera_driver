@@ -1,4 +1,5 @@
 #include "ParameterHandler.hpp"
+#include "cached_buffers.hpp"
 #include "format_mapping.hpp"
 #include "libcamera_version_utils.hpp"
 #include "narrow.hpp"
@@ -88,6 +89,8 @@ private:
   static std::atomic<size_t> cameras_in_use;
   libcamera::Stream *stream;
   std::shared_ptr<libcamera::FrameBufferAllocator> allocator;
+  // used instead of the buffers of the allocator, if available
+  std::vector<std::unique_ptr<libcamera::FrameBuffer>> cached_buffers;
   std::vector<std::unique_ptr<libcamera::Request>> requests;
   std::vector<std::thread> request_threads;
   std::unordered_map<const libcamera::Request *, std::mutex> request_mutexes;
@@ -741,7 +744,13 @@ CameraNode::setupCamera()
     throw std::runtime_error("allocation failed: " + std::string(std::strerror(-nbuffer)));
   }
 
-  for (const std::unique_ptr<libcamera::FrameBuffer> &buffer : allocator->buffers(stream)) {
+  cached_buffers = allocate_cached(allocator->buffers(stream));
+  if (cached_buffers.empty())
+    RCLCPP_INFO_STREAM(get_logger(), "no cached frame buffers from " << cached_heap << " (" << std::strerror(errno) << "), using the buffers of the camera");
+  else
+    allocator->free(stream);
+
+  for (const std::unique_ptr<libcamera::FrameBuffer> &buffer : cached_buffers.empty() ? allocator->buffers(stream) : cached_buffers) {
     std::unique_ptr<libcamera::Request> request = camera->createRequest();
     if (!request)
       throw std::runtime_error("Can't create request");
@@ -837,7 +846,8 @@ CameraNode::stopCamera()
   }
   // requests reference the buffers and must be destroyed before them
   requests.clear();
-  const int ec_alloc_free = allocator->free(stream);
+  cached_buffers.clear();
+  const int ec_alloc_free = allocator->allocated() ? allocator->free(stream) : 0;
   if (ec_alloc_free < 0 && !camera_disconnected) {
     RCLCPP_ERROR_STREAM(get_logger(), "failed to free buffers: " << std::strerror(-ec_alloc_free));
   }
@@ -1033,6 +1043,7 @@ CameraNode::process(libcamera::Request *const request)
       }
       else if (format_type(cfg.pixelFormat) == FormatType::RAW) {
         // raw uncompressed image
+        const BufferReadAccess access(*buffer);
         assert(buffer_info[buffer].size == bytesused);
         msg_img->header = hdr;
         msg_img->width = cfg.size.width;
@@ -1075,6 +1086,7 @@ CameraNode::process(libcamera::Request *const request)
         }
         else {
           assert(bytesused <= buffer_info[buffer].size);
+          const BufferReadAccess access(*buffer);
           msg_img_compressed->header = hdr;
           msg_img_compressed->format = get_ros_encoding(cfg.pixelFormat);
           const uint8_t *const data = static_cast<const uint8_t *>(buffer_info[buffer].data);
