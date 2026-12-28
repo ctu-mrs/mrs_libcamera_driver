@@ -467,6 +467,18 @@ CameraNode::selectCamera()
     const std::string &name = camera_id.get<rclcpp::ParameterType::PARAMETER_STRING>();
     camera = camera_manager.get(name);
     if (!camera) {
+      // accept any part of the name that matches exactly one camera
+      for (const std::shared_ptr<libcamera::Camera> &c : camera_manager.cameras()) {
+        if (c->id().find(name) == std::string::npos)
+          continue;
+        if (camera) {
+          RCLCPP_INFO_STREAM(get_logger(), camera_manager);
+          throw std::runtime_error("camera name \"" + name + "\" matches more than one camera");
+        }
+        camera = c;
+      }
+    }
+    if (!camera) {
       RCLCPP_INFO_STREAM(get_logger(), camera_manager);
       throw std::runtime_error("camera with name " + name + " does not exist");
     }
