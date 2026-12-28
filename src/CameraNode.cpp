@@ -937,6 +937,7 @@ CameraNode::process(libcamera::Request *const request)
     // Adjust timestamp by the sensor latency
     hdr.stamp = this->now() - rclcpp::Duration::from_nanoseconds(sensor_latency);
 
+    const bool has_sub_diagnostics = pub_diagnostics->get_subscription_count();
     diagnostic_msgs::msg::DiagnosticArray diagnostic_array;
     diagnostic_array.header = hdr;
 
@@ -949,14 +950,16 @@ CameraNode::process(libcamera::Request *const request)
       diagnostic_status.level = diagnostic_msgs::msg::DiagnosticStatus::OK;
 
       // publish metadata, sorted by control ID
-      for (const auto &[id, value] : std::map {
-             request->metadata().begin(),
-             request->metadata().end(),
-           }) {
-        diagnostic_msgs::msg::KeyValue kv;
-        kv.key = libcamera::controls::controls.at(id)->name();
-        kv.value = value.toString();
-        diagnostic_status.values.push_back(kv);
+      if (has_sub_diagnostics) {
+        for (const auto &[id, value] : std::map {
+               request->metadata().begin(),
+               request->metadata().end(),
+             }) {
+          diagnostic_msgs::msg::KeyValue kv;
+          kv.key = libcamera::controls::controls.at(id)->name();
+          kv.value = value.toString();
+          diagnostic_status.values.push_back(kv);
+        }
       }
 
       // get the stream and buffer from the request
@@ -973,7 +976,14 @@ CameraNode::process(libcamera::Request *const request)
       auto msg_img_compressed = std::make_unique<sensor_msgs::msg::CompressedImage>();
       bool frame_valid = true;
 
-      if (format_type(cfg.pixelFormat) == FormatType::RAW) {
+      // only copy and convert the image if someone receives it
+      const bool has_sub_image = pub_image->get_subscription_count();
+      const bool has_sub_compressed = pub_image_compressed->get_subscription_count();
+
+      if (!has_sub_image && !has_sub_compressed) {
+        // nothing to prepare
+      }
+      else if (format_type(cfg.pixelFormat) == FormatType::RAW) {
         // raw uncompressed image
         assert(buffer_info[buffer].size == bytesused);
         msg_img->header = hdr;
@@ -986,7 +996,7 @@ CameraNode::process(libcamera::Request *const request)
         memcpy(msg_img->data.data(), buffer_info[buffer].data, buffer_info[buffer].size);
 
         // compress to jpeg
-        if (pub_image_compressed->get_subscription_count()) {
+        if (has_sub_compressed) {
           try {
             compressImageMsg(*msg_img, *msg_img_compressed,
                              {cv::IMWRITE_JPEG_QUALITY, jpeg_quality});
@@ -1014,7 +1024,7 @@ CameraNode::process(libcamera::Request *const request)
           memcpy(msg_img_compressed->data.data(), buffer_info[buffer].data, bytesused);
 
           // decompress into raw rgb8 image
-          if (pub_image->get_subscription_count()) {
+          if (has_sub_image) {
             try {
               cv_bridge::toCvCopy(*msg_img_compressed, "rgb8")->toImageMsg(*msg_img);
             }
@@ -1035,12 +1045,16 @@ CameraNode::process(libcamera::Request *const request)
       }
 
       if (frame_valid) {
-        pub_image->publish(std::move(msg_img));
-        pub_image_compressed->publish(std::move(msg_img_compressed));
+        if (has_sub_image)
+          pub_image->publish(std::move(msg_img));
+        if (has_sub_compressed)
+          pub_image_compressed->publish(std::move(msg_img_compressed));
 
-        sensor_msgs::msg::CameraInfo ci = cim.getCameraInfo();
-        ci.header = hdr;
-        pub_ci->publish(ci);
+        if (pub_ci->get_subscription_count()) {
+          sensor_msgs::msg::CameraInfo ci = cim.getCameraInfo();
+          ci.header = hdr;
+          pub_ci->publish(ci);
+        }
       }
     }
     else if (request->status() == libcamera::Request::RequestCancelled) {
@@ -1048,9 +1062,10 @@ CameraNode::process(libcamera::Request *const request)
       RCLCPP_ERROR_STREAM(get_logger(), "request '" << request->toString() << "' cancelled");
     }
 
-    diagnostic_array.status.push_back(diagnostic_status);
-
-    pub_diagnostics->publish(diagnostic_array);
+    if (has_sub_diagnostics) {
+      diagnostic_array.status.push_back(diagnostic_status);
+      pub_diagnostics->publish(diagnostic_array);
+    }
 
     // redeclare implicitly undeclared parameters
     parameter_handler.redeclare();
