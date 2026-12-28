@@ -58,7 +58,7 @@ and rename the parameters:
 | other `control/some_name` | `SomeName`, modes are numbers, see `config/default.yaml` |
 | `use_ros_time`, `dmabuf_sync` | removed |
 
-Image timestamps are now the capture time. They were about 9 ms late before, so recalibrate the time offset between the camera and the IMU.
+Image timestamps are now the capture time. They were late before, by about 9 ms on the OV9281 and 16 to 18 ms on the IMX296, so recalibrate the time offset between the camera and the IMU.
 
 
 ## Interfaces
