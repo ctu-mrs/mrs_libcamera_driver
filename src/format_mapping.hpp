@@ -20,5 +20,9 @@ get_ros_encoding(const libcamera::PixelFormat &pixelformat);
 FormatType
 format_type(const libcamera::PixelFormat &pixelformat);
 
+// 16 bit variant of an 8 bit format, invalid if there is none
+libcamera::PixelFormat
+get_16bit_variant(const libcamera::PixelFormat &pixelformat);
+
 libcamera::StreamFormats
 get_common_stream_formats(const libcamera::StreamFormats &formats);

@@ -80,6 +80,23 @@ format_type(const libcamera::PixelFormat &pixelformat)
   return FormatType::NONE;
 }
 
+libcamera::PixelFormat
+get_16bit_variant(const libcamera::PixelFormat &pixelformat)
+{
+  static const std::unordered_map<uint32_t, libcamera::PixelFormat> map_16bit = {
+#if LIBCAMERA_VER_GE(0, 3, 0)
+    {cam::R8.fourcc(), cam::R16},
+#endif
+    {cam::SRGGB8.fourcc(), cam::SRGGB16},
+    {cam::SGRBG8.fourcc(), cam::SGRBG16},
+    {cam::SGBRG8.fourcc(), cam::SGBRG16},
+    {cam::SBGGR8.fourcc(), cam::SBGGR16},
+  };
+
+  const auto it = map_16bit.find(pixelformat.fourcc());
+  return it == map_16bit.end() ? libcamera::PixelFormat {} : it->second;
+}
+
 libcamera::StreamFormats
 get_common_stream_formats(const libcamera::StreamFormats &formats)
 {

@@ -1,6 +1,7 @@
 #include "ParameterHandler.hpp"
 #include "format_mapping.hpp"
 #include "libcamera_version_utils.hpp"
+#include "narrow.hpp"
 #include "pretty_print.hpp"
 #include <algorithm>
 #include <camera_info_manager/camera_info_manager.hpp>
@@ -173,6 +174,8 @@ private:
   rclcpp::ParameterValue camera_id;
   std::string camera_info_url;
   int64_t sensor_bit_depth;
+  // published format, if the camera delivers its 16 bit variant
+  std::optional<libcamera::PixelFormat> narrow_format;
 #if LIBCAMERA_VER_GE(0, 2, 0)
   libcamera::Orientation orientation;
   std::optional<libcamera::SensorConfiguration> sensor_config;
@@ -614,6 +617,12 @@ CameraNode::findConfiguration()
     break;
   }
 
+  // The Raspberry Pi 5 delivers raw 8 bit formats in 16 bit, convert them back to the requested format
+  if (scfg.pixelFormat != selected_scfg.pixelFormat && scfg.pixelFormat == get_16bit_variant(selected_scfg.pixelFormat)) {
+    narrow_format = selected_scfg.pixelFormat;
+    RCLCPP_INFO_STREAM(get_logger(), "converting " << scfg.pixelFormat << " to the requested " << selected_scfg.pixelFormat);
+  }
+
   for (size_t i = 0; i < cfg->size(); i++)
     stream_configs.push_back(cfg->at(i));
 }
@@ -1016,11 +1025,20 @@ CameraNode::process(libcamera::Request *const request)
         msg_img->header = hdr;
         msg_img->width = cfg.size.width;
         msg_img->height = cfg.size.height;
-        msg_img->step = cfg.stride;
-        msg_img->encoding = get_ros_encoding(cfg.pixelFormat);
         msg_img->is_bigendian = (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__);
-        msg_img->data.resize(buffer_info[buffer].size);
-        memcpy(msg_img->data.data(), buffer_info[buffer].data, buffer_info[buffer].size);
+        if (narrow_format) {
+          msg_img->step = cfg.size.width;
+          msg_img->encoding = get_ros_encoding(*narrow_format);
+          msg_img->data.resize(cfg.size.width * cfg.size.height);
+          narrow_to_8bit(static_cast<const uint8_t *>(buffer_info[buffer].data), msg_img->data.data(),
+                         cfg.size.width, cfg.size.height, cfg.stride);
+        }
+        else {
+          msg_img->step = cfg.stride;
+          msg_img->encoding = get_ros_encoding(cfg.pixelFormat);
+          msg_img->data.resize(buffer_info[buffer].size);
+          memcpy(msg_img->data.data(), buffer_info[buffer].data, buffer_info[buffer].size);
+        }
 
         // compress to jpeg
         if (has_sub_compressed) {
