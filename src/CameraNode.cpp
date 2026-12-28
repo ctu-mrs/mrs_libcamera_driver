@@ -744,11 +744,11 @@ CameraNode::setupCamera()
     throw std::runtime_error("allocation failed: " + std::string(std::strerror(-nbuffer)));
   }
 
+  // The exported buffers must stay allocated until the camera stops, even if unused. libcamera
+  // identifies them by address and would confuse a new buffer at the same address with a freed one.
   cached_buffers = allocate_cached(allocator->buffers(stream));
   if (cached_buffers.empty())
     RCLCPP_INFO_STREAM(get_logger(), "no cached frame buffers from " << cached_heap << " (" << std::strerror(errno) << "), using the buffers of the camera");
-  else
-    allocator->free(stream);
 
   for (const std::unique_ptr<libcamera::FrameBuffer> &buffer : cached_buffers.empty() ? allocator->buffers(stream) : cached_buffers) {
     std::unique_ptr<libcamera::Request> request = camera->createRequest();
@@ -847,7 +847,7 @@ CameraNode::stopCamera()
   // requests reference the buffers and must be destroyed before them
   requests.clear();
   cached_buffers.clear();
-  const int ec_alloc_free = allocator->allocated() ? allocator->free(stream) : 0;
+  const int ec_alloc_free = allocator->free(stream);
   if (ec_alloc_free < 0 && !camera_disconnected) {
     RCLCPP_ERROR_STREAM(get_logger(), "failed to free buffers: " << std::strerror(-ec_alloc_free));
   }
