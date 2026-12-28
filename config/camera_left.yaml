@@ -1,0 +1,4 @@
+/**:
+  ros__parameters:
+    # Raspberry Pi 5 camera port, see default.yaml
+    camera: "i2c@80000"

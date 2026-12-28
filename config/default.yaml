@@ -1,0 +1,50 @@
+/**:
+  ros__parameters:
+
+    # Any part of the camera's device tree path that matches exactly one camera, such as "ov9281" or "i2c@80000".
+    # The available cameras are printed at startup if the name is wrong. When not set, the first camera is used.
+    # camera: "i2c@80000"
+
+    # Influences the available formats and sizes
+    role: "video" # [raw, still, video, viewfinder]
+
+    # The supported formats are printed at startup, for example RGB888, BGR888, YUYV, R16 (mono16), R8 (mono8)
+    format: "RGB888"
+
+    width: 1280
+    height: 800
+
+    # Bit depth of the sensor mode, 0 = automatic. The sensor must have a mode with this bit depth and exactly this size.
+    # On the OV9281, 8 allows higher frame rates, but runs about 4% slower than requested.
+    # sensor_bit_depth: 8
+
+    # frame_id and camera_info_url are set by the launch file
+
+    # The parameters below are libcamera controls and can be changed at runtime. Those that are not set keep the default
+    # of the camera. Documentation: https://libcamera.org/api-html/namespacelibcamera_1_1controls.html
+
+    # [min, max] frame duration in microseconds, 1000000 / fps
+    FrameDurationLimits: [50000, 50000]
+
+    # Fixed exposure and gain. Set all four: AeEnable: false alone leaves the gain automatic.
+    # ExposureTimeMode: 1 # [0: auto, 1: manual]
+    # ExposureTime: 1250 # [us]
+    # AnalogueGainMode: 1 # [0: auto, 1: manual]
+    # AnalogueGain: 1.0
+
+    # Automatic exposure
+    # AeMeteringMode: 0 # [0: centre-weighted, 1: spot, 2: matrix, 3: custom]
+    # AeConstraintMode: 0 # [0: normal, 1: highlight, 2: shadows, 3: custom]
+    # AeExposureMode: 0 # [0: normal, 1: short, 2: long, 3: custom]
+    # ExposureValue: 0.0
+
+    # Image processing, not applied to raw and mono formats
+    # AwbEnable: true
+    # AwbMode: 0 # [0: auto, 1: incandescent, 2: tungsten, 3: fluorescent, 4: indoor, 5: daylight, 6: cloudy, 7: custom]
+    # Brightness: 0.0 # [-1.0, 1.0]
+    # Contrast: 1.0
+    # Saturation: 1.0
+    # Sharpness: 1.0
+
+    # Part of the sensor image to use: [x, y, width, height]
+    # ScalerCrop: [0, 0, 1280, 800]
