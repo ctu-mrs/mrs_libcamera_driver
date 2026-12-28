@@ -1048,8 +1048,8 @@ CameraNode::process(libcamera::Request *const request)
         else {
           msg_img->step = cfg.stride;
           msg_img->encoding = get_ros_encoding(cfg.pixelFormat);
-          msg_img->data.resize(buffer_info[buffer].size);
-          memcpy(msg_img->data.data(), buffer_info[buffer].data, buffer_info[buffer].size);
+          const uint8_t *const data = static_cast<const uint8_t *>(buffer_info[buffer].data);
+          msg_img->data.assign(data, data + buffer_info[buffer].size);
         }
 
         // compress to jpeg
@@ -1077,8 +1077,8 @@ CameraNode::process(libcamera::Request *const request)
           assert(bytesused <= buffer_info[buffer].size);
           msg_img_compressed->header = hdr;
           msg_img_compressed->format = get_ros_encoding(cfg.pixelFormat);
-          msg_img_compressed->data.resize(bytesused);
-          memcpy(msg_img_compressed->data.data(), buffer_info[buffer].data, bytesused);
+          const uint8_t *const data = static_cast<const uint8_t *>(buffer_info[buffer].data);
+          msg_img_compressed->data.assign(data, data + bytesused);
 
           // decompress into raw rgb8 image
           if (has_sub_image) {
