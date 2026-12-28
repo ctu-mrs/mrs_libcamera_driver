@@ -565,6 +565,9 @@ CameraNode::findConfiguration()
     RCLCPP_INFO_STREAM(get_logger(), "Sensor mode configuration: " << modecfg.toString());
   }
 
+  // Some roles default to a single buffer, which stalls the camera while the frame is processed
+  scfg.bufferCount = std::max(scfg.bufferCount, 4u);
+
   // store selected stream configuration
   const libcamera::StreamConfiguration selected_scfg = scfg;
 
