@@ -1,149 +1,124 @@
-cmake_minimum_required(VERSION 3.28.0)
+cmake_minimum_required(VERSION 3.18)
 project(mrs_libcamera_driver)
 
-set(CMAKE_C_STANDARD 99)
 set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Default to an optimized build: at -O0 the per-frame copy is several times slower.
-if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
-  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
 endif()
 
-set(USE_ROS_TIMER 0)
-
-if(${USE_ROS_TIMER})
-  MESSAGE(WARNING "[mrs_libcamera_driver]: Compiling with ROS Timers. This can cause high CPU load in runtime.")
-endif()
-
-# set the compile options to show code warnings
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-  add_compile_options(-Wall -Wextra)
+  add_compile_options(-Wall -Wextra -Wpedantic -Werror)
+  add_link_options("-Wl,-z,relro,-z,now,-z,defs")
 endif()
 
-if(ENABLE_COVERAGE)
-  message(WARNING "building for coverage, the performance might be limited")
+find_package(ament_cmake REQUIRED)
+find_package(PkgConfig REQUIRED)
 
-  set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} --coverage -fprofile-arcs")
-  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} --coverage -fprofile-arcs")
-
-  add_definitions("-O1")
-  add_definitions("-g")
-endif()
-
-set(DEPENDENCIES
-  camera_info_manager
-  image_transport
-  mrs_libcamera
-  rclcpp
-  rclcpp_components
-  sensor_msgs
-  std_msgs
-  mrs_lib
+# find dependencies
+set(PACKAGE_DEPENDENCIES
+  "rclcpp"
+  "rclcpp_components"
+  "sensor_msgs"
+  "diagnostic_msgs"
+  "camera_info_manager"
+  "cv_bridge"
 )
-
-set(LIBRARIES
-  LibcameraDriver_Driver
-)
-
-foreach(DEP IN LISTS DEPENDENCIES)
-  find_package(${DEP} REQUIRED)
+foreach(PKGDEP IN LISTS PACKAGE_DEPENDENCIES)
+  find_package(${PKGDEP} REQUIRED)
 endforeach()
+pkg_check_modules(libcamera REQUIRED libcamera>=0.1)
 
-add_library(LibcameraDriver_Driver SHARED
-  src/libcamera_driver.cpp
-  src/utils/clamp.cpp
-  src/utils/format_mapping.cpp
-  src/utils/stream_mapping.cpp
-  src/utils/control_mapping.cpp
-  src/utils/pretty_print.cpp
-  src/utils/types.cpp
-  src/utils/type_extent.cpp
-  src/utils/pv_to_cv.cpp
+# new param callbacks need at least 17.0.0
+if(${rclcpp_VERSION} VERSION_GREATER_EQUAL "17")
+  add_compile_definitions(RCLCPP_HAS_PARAM_EXT_CB)
+endif()
+
+# "CameraInfoManager" constructor
+#  - with "NodeBaseInterface" only available from 4.1 onwards
+#  - overloaded with "rclcpp::QoS" from 6.3 onward
+if(${camera_info_manager_VERSION} VERSION_GREATER_EQUAL "4.1")
+  add_compile_definitions(CIM_HAS_NODE_INTERFACE)
+endif()
+if(${camera_info_manager_VERSION} VERSION_GREATER_EQUAL "6.3")
+  add_compile_definitions(CIM_HAS_QoS)
+endif()
+
+# "RCL_STEADY_TIME" reads "CLOCK_MONOTONIC" (the clock of libcamera's
+# "SensorTimestamp") from 5.2.0 onwards, and "CLOCK_MONOTONIC_RAW" before
+if(${rcutils_VERSION} VERSION_GREATER_EQUAL "5.2.0")
+  add_compile_definitions(RCUTILS_STEADY_TIME_IS_MONOTONIC)
+endif()
+
+# library with common utility functions for type conversions
+add_library(utils OBJECT
+  src/format_mapping.cpp
+  src/pretty_print.cpp
 )
-
-target_include_directories(LibcameraDriver_Driver
-  PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-    $<INSTALL_INTERFACE:include>
+target_include_directories(utils PUBLIC ${libcamera_INCLUDE_DIRS})
+target_link_libraries(utils ${libcamera_LINK_LIBRARIES})
+target_link_libraries(
+  utils
+  ${sensor_msgs_TARGETS}
 )
+set_property(TARGET utils PROPERTY POSITION_INDEPENDENT_CODE ON)
 
-target_compile_definitions(LibcameraDriver_Driver
-  PRIVATE USE_ROS_TIMER=${USE_ROS_TIMER}
+# library for parameter/controls handling and conversion
+add_library(param OBJECT
+  src/clamp.cpp
+  src/cv_to_pv.cpp
+  src/pv_to_cv.cpp
+  src/types.cpp
+  src/type_extent.cpp
+  src/ParameterHandler.cpp
+  src/ParameterConflictHandler.cpp)
+target_include_directories(param PUBLIC ${libcamera_INCLUDE_DIRS})
+target_link_libraries(param ${libcamera_LINK_LIBRARIES})
+target_link_libraries(
+  param
+  rclcpp::rclcpp
 )
+set_property(TARGET param PROPERTY POSITION_INDEPENDENT_CODE ON)
 
-target_link_libraries(LibcameraDriver_Driver
-  PUBLIC
-    camera_info_manager::camera_info_manager
-    image_transport::image_transport
-    mrs_libcamera::libcamera
-    rclcpp::rclcpp
-    mrs_lib::mrs_lib
-    rclcpp_components::component
-    ${sensor_msgs_TARGETS}
-    ${std_msgs_TARGETS}
+# composable ROS2 node
+add_library(camera_component SHARED src/CameraNode.cpp)
+rclcpp_components_register_node(camera_component PLUGIN "camera::CameraNode" EXECUTABLE "camera_node")
+target_link_libraries(camera_component PUBLIC
+  rclcpp::rclcpp
+  rclcpp_components::component
+  ${sensor_msgs_TARGETS}
+  ${diagnostic_msgs_TARGETS}
+  camera_info_manager::camera_info_manager
+  cv_bridge::cv_bridge
 )
+target_include_directories(camera_component PUBLIC ${libcamera_INCLUDE_DIRS})
+target_link_libraries(camera_component PUBLIC ${libcamera_LINK_LIBRARIES})
+target_link_libraries(camera_component PRIVATE utils param)
 
-rclcpp_components_register_node(LibcameraDriver_Driver
-  PLUGIN "libcamera_driver::LibcameraDriver"
-  EXECUTABLE LibcameraDriver_Driver_node
-)
+ament_export_targets(camera_componentTargets HAS_LIBRARY_TARGET)
+ament_export_dependencies(${PACKAGE_DEPENDENCIES})
 
-## --------------------------------------------------------------
-## |                           Install                          |
-## --------------------------------------------------------------
+install(TARGETS camera_component
+  EXPORT camera_componentTargets
+  DESTINATION lib)
 
-install(TARGETS ${LIBRARIES} EXPORT export_${PROJECT_NAME}
-  ARCHIVE DESTINATION lib
-  LIBRARY DESTINATION lib
-  RUNTIME DESTINATION bin
-)
-
-install(DIRECTORY launch config
-  DESTINATION share/${PROJECT_NAME}
-)
-
-# python helper scripts, runnable via `ros2 run mrs_libcamera_driver <script>.py`
-install(PROGRAMS
-  scripts/check_stereo_sync.py
-  DESTINATION lib/${PROJECT_NAME}
-)
-
-ament_export_libraries(
-  ${LIBRARIES}
-)
-
-ament_export_targets(
-  export_${PROJECT_NAME} HAS_LIBRARY_TARGET
-)
-
-ament_export_dependencies(
-  ${DEPENDENCIES}
+install(DIRECTORY
+  config
+  launch
+  DESTINATION share/${PROJECT_NAME}/
 )
 
 if(BUILD_TESTING)
-  find_package(ament_cmake_gtest REQUIRED)
-
-  # pure microbenchmark of the copy strategy (no ROS)
-  ament_add_gtest(test_performance test/test_performance.cpp)
-
-  # real image_transport round-trip of the driver's frame-build code with a faked frame
-  ament_add_gtest(test_integration test/test_integration.cpp)
-  target_include_directories(test_integration PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-  target_link_libraries(test_integration
-    rclcpp_components::component
-    image_transport::image_transport
-    ${sensor_msgs_TARGETS}
-    ${std_msgs_TARGETS}
-  )
-
-  # opt-in hardware smoke test (skips unless LIBCAMERA_DRIVER_HW_TEST is set)
-  ament_add_gtest(test_hw_smoke test/test_hw_smoke.cpp)
-  target_link_libraries(test_hw_smoke
-    rclcpp_components::component
-    image_transport::image_transport
-    ${sensor_msgs_TARGETS}
-  )
+  set(ament_cmake_clang_format_CONFIG_FILE "${CMAKE_SOURCE_DIR}/.clang-format")
+  set(ament_cmake_flake8_CONFIG_FILE "${CMAKE_SOURCE_DIR}/.flake8")
+  find_package(ament_lint_auto REQUIRED)
+  # the following line skips the linter which checks for copyrights
+  # uncomment the line when a copyright and license is not present in all source files
+  #set(ament_cmake_copyright_FOUND TRUE)
+  # the following line skips cpplint (only works in a git repo)
+  # uncomment the line when this package is not in a git repo
+  #set(ament_cmake_cpplint_FOUND TRUE)
+  ament_lint_auto_find_test_dependencies()
 endif()
 
 ament_package()

@@ -1,65 +1,50 @@
-libcamera_driver:
-  ## --------------------------------------------------------------
-  ## |                    compulsory parameters                   #
-  ## --------------------------------------------------------------
+/**:
+  ros__parameters:
 
-  # Camera name is the key used to identify the camera based on it's device tree path.
-  # To get a list of available cameras, run `libcamera-hello --list-cameras`. You will see something like this:
-  #   /base/axi/pcie@1000120000/rp1/i2c@80000/ov9281@60
-  #   /base/axi/pcie@1000120000/rp1/i2c@88000/ov9281@60
-  # You can use any part of the camera's device tree path as the camera_name, as long as it is unique among all cameras on the system.
-  #   if you only have one camera, you can leave this as empty string (""), so it matches the first camera found.
-  #   if you have different camera models, then the model name is a good choice (such as ov9281)
-  #   if you have multiple cameras of the same type, then you can use the address (such as i2c@80000)
-  #   if you want to be really sure to use a specific camera, you can use the full device tree path (such as /base/axi/pcie@1000120000/rp1/i2c@80000/ov9281@60)
-  camera_name: ""
+    # Any part of the camera's device tree path that matches exactly one camera, such as "ov9281" or "i2c@80000".
+    # The available cameras are printed at startup if the name is wrong. When not set, the first camera is used.
+    # camera: "i2c@80000"
 
-  # This defines how the camera will be used. It influences the available pixel formats, resolution, etc.
-  # 'video' or 'raw' are most likely to support formats you care about.
-  stream_role: "video" # [raw, still, video, viewfinder]
+    # Influences the available formats and sizes
+    role: "video" # [raw, still, video, viewfinder]
 
-  # List of common pixel formats. All supported formats will be printed in the startup log.
-  pixel_format: "RGB888"
-  # pixel_format: "BGR888"
-  # pixel_format: "YUYV"
-  # pixel_format: "R16"       # MONO16
-  # pixel_format: "R8"        # MONO8
-  # pixel_format: "XRGB8888"
-  # pixel_format: "SRGGB8"
-  # pixel_format: "SRGGB16"
+    # The supported formats are printed at startup, for example RGB888, BGR888, YUYV, R16 (mono16), R8 (mono8)
+    format: "RGB888"
 
-  resolution:
     width: 1280
     height: 800
 
-  use_ros_time: true # if set to true, the time stamps of the output camera images will be expressed in the current ROS time, rather than the time given by the camera sensor
+    # Bit depth of the sensor mode, 0 = automatic. The sensor must have a mode with this bit depth and exactly this size.
+    # On the OV9281, 8 allows higher frame rates, but runs about 4% slower than requested.
+    # sensor_bit_depth: 8
 
-  # dmabuf cache invalidate/flush around each frame's CPU read. Required for correct reads of
-  # NON-coherent capture buffers. If the Pi's buffers are coherent, this is pure CPU overhead
-  # (cache ops over the whole frame, every frame). Set false to measure the saving on-device --
-  # but ONLY keep it false if the images stay intact (no torn/stale frames, no artifacts).
-  dmabuf_sync: true
+    # frame_id and camera_info_url are set by the launch file
 
-  # frame_id and calib_url parameters are set using launch file
+    # The parameters below are libcamera controls and can be changed at runtime. Those that are not set keep the default
+    # of the camera. Documentation: https://libcamera.org/api-html/namespacelibcamera_1_1controls.html
 
-  ## --------------------------------------------------------------
-  ## |                     optional parameters                    #
-  ## --------------------------------------------------------------
+    # [min, max] frame duration in microseconds, 1000000 / fps
+    FrameDurationLimits: [50000, 50000]
 
-  # documentation: https://docs.libcamera.org/master/public-api/namespacelibcamera_1_1controls.html
-  control:
-    fps: 20 # [Hz] Note: fps is set as 1000000/frame_duration_limits
-    ae_constraint_mode: "normal" # [normal, highlight, shadows, custom]
-    ae_enable: true
-    ae_exposure_mode: "normal" # [normal, short, long, custom]
-    ae_metering_mode: "centre-weighted" # [centre-weighted, spot, matrix, custom]
-    analogue_gain: 1.0 # Analogue gain value applied in the sensor device. The value of the control specifies the gain multiplier applied to all colour channels. This value cannot be lower than 1.0.
-    awb_enable: true
-    awb_mode: "auto" # [auto, incandescent, tungsten, fluorescent, indoor, daylight, cloudy, custom]
-    brightness: 0.0 # Positive values (up to 1.0) produce brighter images; negative values (up to -1.0) produce darker images and 0.0 leaves pixels unchanged.
-    contrast: 1.0 # Specify a fixed contrast parameter. Normal contrast is given by the value 1.0; larger values produce images with more contrast.
-    exposure_time: 20 # Exposure time (shutter speed) for the frame applied in the sensor device. This value is specified in micro-seconds.
-    saturation: 1.0 # Specify a fixed saturation parameter. Normal saturation is given by the value 1.0; larger values produce more saturated colours; 0.0 produces a greyscale image.
-    sharpness: 1.0 # A value of 0.0 means no sharpening. The minimum value means minimal sharpening, and shall be 0.0 unless the camera can't disable sharpening completely. The default value shall give a "reasonable" level of sharpening, suitable for most use cases. The maximum value may apply extremely high levels of sharpening, higher than anyone could reasonably want. Negative values are not allowed. Note also that sharpening is not applied to raw streams.
-    exposure_value: 0.0 # Specify an Exposure Value (EV) parameter. The EV parameter will only be applied if the AE algorithm is currently enabled.
-    scaler_crop: [] # Sets the image portion that will be scaled to form the whole of the final output image. (example of usage: [0, 0, 1456, 1088] is [(0, 0)/1456x1088])
+    # Fixed exposure and gain. Set all four: AeEnable: false alone leaves the gain automatic.
+    # ExposureTimeMode: 1 # [0: auto, 1: manual]
+    # ExposureTime: 1250 # [us]
+    # AnalogueGainMode: 1 # [0: auto, 1: manual]
+    # AnalogueGain: 1.0
+
+    # Automatic exposure
+    # AeMeteringMode: 0 # [0: centre-weighted, 1: spot, 2: matrix, 3: custom]
+    # AeConstraintMode: 0 # [0: normal, 1: highlight, 2: shadows, 3: custom]
+    # AeExposureMode: 0 # [0: normal, 1: short, 2: long, 3: custom]
+    # ExposureValue: 0.0
+
+    # Image processing, not applied to raw and mono formats
+    # AwbEnable: true
+    # AwbMode: 0 # [0: auto, 1: incandescent, 2: tungsten, 3: fluorescent, 4: indoor, 5: daylight, 6: cloudy, 7: custom]
+    # Brightness: 0.0 # [-1.0, 1.0]
+    # Contrast: 1.0
+    # Saturation: 1.0
+    # Sharpness: 1.0
+
+    # Part of the sensor image to use: [x, y, width, height]
+    # ScalerCrop: [0, 0, 1280, 800]
